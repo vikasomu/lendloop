@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "check": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:automation": "node scripts/check-automation.mjs"
   },
   "type": "module",
   "dependencies": {
