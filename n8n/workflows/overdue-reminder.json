@@ -1,0 +1,204 @@
+{
+  "id": "llDailyReminder1",
+  "name": "LendLoop reminders",
+  "nodes": [
+    {
+      "id": "8f87e5b6-db76-4f4f-ac23-d8881f28823f",
+      "name": "Daily and recovery passes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 */15 * * * *"
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "3b206ac5-9143-4dd0-b883-d3dd0ba6af4e",
+      "name": "Sign claim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nconst secret=$env.INBOUND_SECRET;\nif(!secret||secret.length<32)throw Error('Configuration');\nfunction signed(payload){\n const body=JSON.stringify({nonce:crypto.randomUUID(),ts:Date.now(),payload});\n return {json:{body,signature:crypto.createHmac('sha256',secret).update(body).digest('hex')}};\n}\nreturn [signed({kind:'claim'})]"
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "id": "90c2bc15-b202-4027-9059-be1f3960bb88",
+      "name": "Lease overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CALLBACK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "id": "73c107f6-7593-418f-a3b2-2e2c16637956",
+      "name": "Prepare individual reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nconst secret=$env.INBOUND_SECRET;\nif(!secret||secret.length<32)throw Error('Configuration');\nfunction signed(payload){\n const body=JSON.stringify({nonce:crypto.randomUUID(),ts:Date.now(),payload});\n return {json:{body,signature:crypto.createHmac('sha256',secret).update(body).digest('hex')}};\n}\nreturn $json.jobs.map(({id,token})=>signed({kind:'sent',id,token}))"
+      },
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "id": "1c991256-906f-4456-91e1-be5e25598f1d",
+      "name": "Log reminder and acknowledge",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CALLBACK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "id": "6ebfd986-4329-45af-a262-6d8d983e9577",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Daily and recovery passes": {
+      "main": [
+        [
+          {
+            "node": "Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign claim": {
+      "main": [
+        [
+          {
+            "node": "Lease overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lease overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Prepare individual reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare individual reminders": {
+      "main": [
+        [
+          {
+            "node": "Log reminder and acknowledge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "errorWorkflow": "llErrorHandler01"
+  }
+}

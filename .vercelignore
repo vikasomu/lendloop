@@ -1,0 +1,9 @@
+.env*
+.clerk/
+.convex/
+.git/
+docs/
+tests/
+test-results/
+n8n/
+playwright-report/
