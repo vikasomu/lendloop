@@ -1,7 +1,9 @@
+import { useUtcDay } from "./use-utc-day";
 import { usePaginatedQuery, useMutation } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Form, More } from "./common";
 export function Requests({ view }: { view: "mine" | "incoming" | "all" }) {
+  const day = useUtcDay();
   const page = usePaginatedQuery(
       api.loans.list,
       { view },
@@ -12,9 +14,7 @@ export function Requests({ view }: { view: "mine" | "incoming" | "all" }) {
     <>
       <div className="cards">
         {page.results.map((l) => {
-          const overdue =
-            l.status === "approved" &&
-            l.end < new Date().toISOString().slice(0, 10);
+          const overdue = l.status === "approved" && l.end < day;
           const action = (
             next: "approved" | "cancelled" | "declined" | "returned",
             label: string,
