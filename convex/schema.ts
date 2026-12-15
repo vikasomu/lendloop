@@ -73,7 +73,7 @@ export default defineSchema({
     category: v.string(),
   }),
   audit: defineTable({
-    actor: v.id("users"),
+    actor: v.union(v.id("users"), v.literal("deployment operator")),
     action: v.string(),
     target: v.string(),
   }),

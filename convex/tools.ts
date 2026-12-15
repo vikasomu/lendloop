@@ -23,6 +23,10 @@ export const browse = query({
     category: v.optional(v.string()),
   },
   handler: async (c, a) => {
+    ensure(
+      a.paginationOpts.numItems > 0 && a.paginationOpts.numItems <= 50,
+      "Invalid page size",
+    );
     const u = await member(c),
       t = c.db.query("tools"),
       cat = a.category,
@@ -68,8 +72,16 @@ export const save = mutation({
       "Check listing fields",
     );
     const data = { name, description, ...rest };
-    if (!id)
+    if (!id) {
+      const recent = await c.db
+        .query("tools")
+        .withIndex("owner", (q) =>
+          q.eq("owner", u._id).gt("_creationTime", Date.now() - 60000),
+        )
+        .take(10);
+      ensure(recent.length < 10, "Please wait before adding more tools");
       return c.db.insert("tools", { ...data, owner: u._id, available: true });
+    }
     ensure((await c.db.get(id))?.owner === u._id);
     await c.db.patch(id, data);
     return id;

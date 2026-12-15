@@ -25,9 +25,27 @@ export const me = query({
 export const list = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (c, a) => {
+    ensure(
+      a.paginationOpts.numItems > 0 && a.paginationOpts.numItems <= 50,
+      "Invalid page size",
+    );
     await member(c, true);
     const p = await c.db.query("users").paginate(a.paginationOpts);
-    return { ...p, page: p.page.map(({ _id, trusted }) => ({ _id, trusted })) };
+    return {
+      ...p,
+      page: await Promise.all(
+        p.page.map(async ({ _id, trusted }) => ({
+          _id,
+          trusted,
+          listings: (
+            await c.db
+              .query("tools")
+              .withIndex("owner", (q) => q.eq("owner", _id))
+              .take(3)
+          ).map((t) => t.name),
+        })),
+      ),
+    };
   },
 });
 export const trust = mutation({
@@ -53,7 +71,7 @@ export const provision = internalMutation({
     ensure(u);
     await c.db.patch(u._id, { admin: a.admin });
     await c.db.insert("audit", {
-      actor: u._id,
+      actor: "deployment operator",
       target: u._id,
       action: "operator assigned admin=" + a.admin,
     });

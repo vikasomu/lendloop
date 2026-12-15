@@ -83,7 +83,10 @@ export function Members({ me }: { me: string }) {
       <h2>Lender trust</h2>
       {page.results.map((u) => (
         <div key={u._id} className="row py-2">
-          <code className="break-all">{u._id}</code>
+          <div className="min-w-0">
+            <strong>{u.listings.join(", ") || "No listings"}</strong>
+            <p className="break-all">{u._id}</p>
+          </div>
           {u._id === me ? (
             "Your account"
           ) : (

@@ -41,6 +41,16 @@ export const request = mutation({
       valid(a.start) && valid(a.end) && a.start >= today() && a.end >= a.start,
       "Choose valid dates starting today or later (UTC)",
     );
+    const recent = await c.db
+      .query("loans")
+      .withIndex("borrower", (q) =>
+        q.eq("borrower", u._id).gt("_creationTime", Date.now() - 60000),
+      )
+      .take(10);
+    ensure(
+      recent.length < 10,
+      "Please wait a minute before requesting another tool",
+    );
     const loan = await c.db.insert("loans", {
       ...a,
       name: t.name,
@@ -99,6 +109,10 @@ export const list = query({
     view: v.union(v.literal("incoming"), v.literal("mine"), v.literal("all")),
   },
   handler: async (c, a) => {
+    ensure(
+      a.paginationOpts.numItems > 0 && a.paginationOpts.numItems <= 50,
+      "Invalid page size",
+    );
     const u = await member(c, a.view === "all"),
       base = c.db.query("loans");
     const p = await (

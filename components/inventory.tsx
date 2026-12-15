@@ -24,7 +24,7 @@ export function Listing({ tool }: { tool?: Omit<Doc<"tools">, "owner"> }) {
       }
     >
       <label>
-        Tool name
+        Tool name (public)
         <input name="name" required maxLength={64} defaultValue={tool?.name} />
       </label>
       <label>
@@ -43,6 +43,7 @@ export function Listing({ tool }: { tool?: Omit<Doc<"tools">, "owner"> }) {
           ))}
         </select>
       </label>
+      <p>Keep personal details and contact information out of your listing.</p>
       <label>
         Description
         <textarea

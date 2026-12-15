@@ -24,6 +24,11 @@ const brand = (
 );
 function Landing() {
   const tools = useQuery(api.tools.preview);
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setDelayed(true), 12000);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <>
       <header>
@@ -53,7 +58,18 @@ function Landing() {
         <Toolbox />
       </section>
       <h2>Available nearby</h2>
-      {!tools ? (
+      {!tools && delayed ? (
+        <p role="alert">
+          The library is taking longer than expected. Check your connection or{" "}
+          <button
+            className="underline"
+            onClick={() => window.location.reload()}
+          >
+            reload the page
+          </button>
+          .
+        </p>
+      ) : !tools ? (
         <Loading />
       ) : tools.length ? (
         <div className="cards">

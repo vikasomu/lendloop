@@ -164,3 +164,35 @@ test("concurrent claims, lease recovery, stale claimant and duplicate reminder",
   expect(await claim()).toEqual([]);
   expect(await t.run((c) => c.db.query("reminders").take(5))).toHaveLength(1);
 });
+test("outbox retries with exponential delays and stops after five failures", async () => {
+  const { t, borrower, dates } = await fixture();
+  await borrower.mutation(api.loans.request, dates);
+  const id = (await t.run((c) => c.db.query("outbox").first()))!._id;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const before = Date.now();
+    await t.mutation(internal.delivery.finish, {
+      id,
+      attempt,
+      failure: "timeout",
+    });
+    const jobs = await t.run((c) =>
+      c.db.system.query("_scheduled_functions").take(10),
+    );
+    expect(jobs.length).toBe(Math.min(5, attempt + 2));
+    if (attempt < 4)
+      expect(
+        Math.abs(jobs.at(-1)!.scheduledTime - before - 30000 * 2 ** attempt),
+      ).toBeLessThan(20);
+  }
+  expect(
+    (await t.run((c) => c.db.query("events").order("desc").first()))?.message,
+  ).toContain("final attempt");
+});
+test("per-borrower limit bounds automation work", async () => {
+  const { borrower, dates } = await fixture();
+  for (let i = 0; i < 10; i++)
+    await borrower.mutation(api.loans.request, dates);
+  await expect(borrower.mutation(api.loans.request, dates)).rejects.toThrow(
+    /wait/,
+  );
+});
