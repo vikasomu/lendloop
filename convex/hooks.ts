@@ -61,7 +61,7 @@ export const receive = internalMutation({
       const row = await c.db.get(p.id);
       ensure(row);
       if (!row.done) {
-        await c.db.patch(p.id, { done: true });
+        await c.db.patch(p.id, { done: true, blocked: false });
         await c.db.insert("events", {
           loan: row.loan,
           recipient: row.recipient,

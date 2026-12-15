@@ -196,3 +196,76 @@ test("per-borrower limit bounds automation work", async () => {
     /wait/,
   );
 });
+test("missing configuration fails closed once and records the event ID", async () => {
+  const { t, borrower, dates } = await fixture();
+  await borrower.mutation(api.loans.request, dates);
+  const id = (await t.run((c) => c.db.query("outbox").first()))!._id;
+  vi.stubEnv("NOTIFY_URL", undefined);
+  try {
+    await t.action(internal.delivery.send, { id });
+    await t.action(internal.delivery.send, { id });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(await t.query(internal.delivery.read, { id })).toMatchObject({
+    blocked: true,
+    done: false,
+    attempt: 1,
+  });
+  expect(
+    (await t.run((c) => c.db.query("failures").take(2))).map((f) => f.event),
+  ).toEqual([id]);
+});
+test("trust badge is reversible, operator cannot self-endorse and revocation is enforced", async () => {
+  const { t, owner, other } = await fixture();
+  const { id } = await owner.query(api.users.me, {});
+  const op = await other.query(api.users.me, {});
+  await t.mutation(internal.users.provision, { subject: "other", admin: true });
+  await expect(
+    other.mutation(api.users.trust, { id: op.id, trusted: true }),
+  ).rejects.toThrow();
+  for (const trusted of [true, false]) {
+    await other.mutation(api.users.trust, { id, trusted });
+    expect(
+      (await owner.query(api.tools.browse, { paginationOpts, mine: false }))
+        .page[0].trusted,
+    ).toBe(trusted);
+  }
+  await t.mutation(internal.users.provision, {
+    subject: "other",
+    admin: false,
+  });
+  await expect(
+    other.query(api.users.list, { paginationOpts }),
+  ).rejects.toThrow();
+});
+test("only a borrower can cancel and only a lender can decline", async () => {
+  const { owner, other, borrower, dates } = await fixture();
+  const id = await borrower.mutation(api.loans.request, dates);
+  for (const u of [owner, other])
+    await expect(
+      u.mutation(api.loans.change, { id, next: "cancelled" }),
+    ).rejects.toThrow();
+  await expect(
+    borrower.mutation(api.loans.change, { id, next: "declined" }),
+  ).rejects.toThrow();
+  await owner.mutation(api.loans.change, { id, next: "declined" });
+  await expect(
+    borrower.mutation(api.loans.change, { id, next: "cancelled" }),
+  ).rejects.toThrow();
+});
+test("multiple non-overlapping approvals keep the tool reserved through the last return", async () => {
+  const { owner, borrower, dates, t } = await fixture();
+  const a = await borrower.mutation(api.loans.request, dates);
+  const b = await borrower.mutation(api.loans.request, {
+    ...dates,
+    start: "2099-01-04",
+    end: "2099-01-05",
+  });
+  for (const id of [a, b])
+    await owner.mutation(api.loans.change, { id, next: "approved" });
+  await owner.mutation(api.loans.change, { id: a, next: "returned" });
+  expect(await t.query(api.tools.preview, {})).toHaveLength(0);
+  await owner.mutation(api.loans.change, { id: b, next: "returned" });
+  expect(await t.query(api.tools.preview, {})).toHaveLength(1);
+});
