@@ -48,6 +48,7 @@ export default defineSchema({
     recipient: v.id("users"),
     status,
     attempt: v.number(),
+    blocked: v.optional(v.boolean()),
     done: v.boolean(),
   }),
   reminders: defineTable({

@@ -1,6 +1,6 @@
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { paginationOptsValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { member, ensure, today } from "./access";
@@ -103,6 +103,16 @@ export const change = mutation({
     await record(c, id, cancel ? l.lender : l.borrower, next);
   },
 });
+// Older deployments retried missing configuration on every transition.
+// Keep the latest warning and preserve the underlying events for auditing.
+function timeline(events: Doc<"events">[]) {
+  const prefix = "Notification failed (configuration)";
+  const latest = events.findIndex((e) => e.message.startsWith(prefix));
+  return events
+    .filter((e, i) => i === latest || !e.message.startsWith(prefix))
+    .slice(0, 10)
+    .map((e) => ({ time: e._creationTime, message: e.message }));
+}
 export const list = query({
   args: {
     paginationOpts: paginationOptsValidator,
@@ -133,13 +143,13 @@ export const list = query({
           start: l.start,
           end: l.end,
           status: l.status,
-          history: (
+          history: timeline(
             await c.db
               .query("events")
               .withIndex("loan", (q) => q.eq("loan", l._id))
               .order("desc")
-              .take(10)
-          ).map((e) => ({ time: e._creationTime, message: e.message })),
+              .take(30),
+          ),
         })),
       ),
     };

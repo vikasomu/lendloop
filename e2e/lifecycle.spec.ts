@@ -46,11 +46,36 @@ test("two Clerk sessions list, request, approve and return", async ({
   const submit = (p: Page, label: string) =>
     p.getByRole("dialog").getByRole("button", { name: label }).click();
   await submit(owner, "List a tool");
-  await click(neighbor, "Browse Tools");
+
   const card = (p: Page) => p.getByRole("article").filter({ hasText: name });
+  await click(owner, "My Listings");
+  await card(owner).getByRole("button", { name: "Edit" }).click();
+  await owner
+    .getByRole("dialog")
+    .getByLabel("Description")
+    .fill("Lightweight adjustable rake.");
+  await submit(owner, "Edit");
+  await expect(card(owner)).toContainText("adjustable");
+  await click(neighbor, "Browse Tools");
+  await neighbor
+    .getByRole("combobox", { name: "Category" })
+    .selectOption({ label: "Garden" });
+  await neighbor
+    .getByRole("combobox", { name: "Availability" })
+    .selectOption({ label: "Available" });
+  await expect(card(neighbor)).toContainText("adjustable");
   await card(neighbor)
     .getByRole("button", { name: "Request to borrow" })
     .click();
+  const nextDay = new Date(Date.now() + 86400000);
+  // Simulate restoring a suspended tab after UTC midnight.
+  await neighbor.clock.setFixedTime(nextDay);
+  await neighbor.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    neighbor.getByRole("dialog").getByLabel("Pickup"),
+  ).toHaveAttribute("min", nextDay.toISOString().slice(0, 10));
+  await neighbor.clock.setFixedTime(new Date());
+  await neighbor.evaluate(() => window.dispatchEvent(new Event("focus")));
   for (const field of ["Pickup", "Return date"])
     await neighbor
       .getByRole("dialog")
@@ -61,6 +86,14 @@ test("two Clerk sessions list, request, approve and return", async ({
   for (const label of ["Approve", "Mark returned"]) {
     await card(owner).getByRole("button", { name: label }).click();
     await submit(owner, label);
+    if (label === "Approve") {
+      await neighbor
+        .getByRole("combobox", { name: "Availability" })
+        .selectOption({ label: "Booked" });
+      await expect(
+        card(neighbor).getByText("Booked", { exact: true }),
+      ).toBeVisible();
+    }
   }
   await click(neighbor, "My Requests");
   await expect(

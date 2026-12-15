@@ -1,3 +1,4 @@
+import { useUtcDay } from "./use-utc-day";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import { useState } from "react";
 import { BadgeCheck } from "lucide-react";
@@ -70,7 +71,7 @@ export function Inventory({ mine, admin }: { mine: boolean; admin: boolean }) {
   );
   const remove = useMutation(api.tools.remove),
     request = useMutation(api.loans.request);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useUtcDay();
   return (
     <>
       {!mine && (

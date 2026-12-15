@@ -196,3 +196,143 @@ test("per-borrower limit bounds automation work", async () => {
     /wait/,
   );
 });
+test("missing configuration fails closed once and records the event ID", async () => {
+  const { t, borrower, dates } = await fixture();
+  await borrower.mutation(api.loans.request, dates);
+  const id = (await t.run((c) => c.db.query("outbox").first()))!._id;
+  vi.stubEnv("NOTIFY_URL", undefined);
+  try {
+    await t.action(internal.delivery.send, { id });
+    await t.action(internal.delivery.send, { id });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(await t.query(internal.delivery.read, { id })).toMatchObject({
+    blocked: true,
+    done: false,
+    attempt: 1,
+  });
+  expect(
+    (await t.run((c) => c.db.query("failures").take(2))).map((f) => f.event),
+  ).toEqual([id]);
+});
+test("trust badge is reversible, operator cannot self-endorse and revocation is enforced", async () => {
+  const { t, owner, other } = await fixture();
+  const { id } = await owner.query(api.users.me, {});
+  const op = await other.query(api.users.me, {});
+  await t.mutation(internal.users.provision, { subject: "other", admin: true });
+  await expect(
+    other.mutation(api.users.trust, { id: op.id, trusted: true }),
+  ).rejects.toThrow();
+  for (const trusted of [true, false]) {
+    await other.mutation(api.users.trust, { id, trusted });
+    expect(
+      (await owner.query(api.tools.browse, { paginationOpts, mine: false }))
+        .page[0].trusted,
+    ).toBe(trusted);
+  }
+  await t.mutation(internal.users.provision, {
+    subject: "other",
+    admin: false,
+  });
+  await expect(
+    other.query(api.users.list, { paginationOpts }),
+  ).rejects.toThrow();
+});
+test("only a borrower can cancel and only a lender can decline", async () => {
+  const { owner, other, borrower, dates } = await fixture();
+  const id = await borrower.mutation(api.loans.request, dates);
+  for (const u of [owner, other])
+    await expect(
+      u.mutation(api.loans.change, { id, next: "cancelled" }),
+    ).rejects.toThrow();
+  await expect(
+    borrower.mutation(api.loans.change, { id, next: "declined" }),
+  ).rejects.toThrow();
+  await owner.mutation(api.loans.change, { id, next: "declined" });
+  await expect(
+    borrower.mutation(api.loans.change, { id, next: "cancelled" }),
+  ).rejects.toThrow();
+});
+test("multiple non-overlapping approvals keep the tool reserved through the last return", async () => {
+  const { owner, borrower, dates, t } = await fixture();
+  const a = await borrower.mutation(api.loans.request, dates);
+  const b = await borrower.mutation(api.loans.request, {
+    ...dates,
+    start: "2099-01-04",
+    end: "2099-01-05",
+  });
+  for (const id of [a, b])
+    await owner.mutation(api.loans.change, { id, next: "approved" });
+  await owner.mutation(api.loans.change, { id: a, next: "returned" });
+  expect(await t.query(api.tools.preview, {})).toHaveLength(0);
+  await owner.mutation(api.loans.change, { id: b, next: "returned" });
+  expect(await t.query(api.tools.preview, {})).toHaveLength(1);
+});
+test("client-supplied privileges, owner overrides and oversized pages are rejected", async () => {
+  const { t, other, owner, tool } = await fixture();
+  const { id } = await owner.query(api.users.me, {});
+  const forged = { admin: true, trusted: true };
+  // @ts-expect-error Deliberately send an invalid wire payload to check server-side rejection.
+  await expect(other.mutation(api.users.register, forged)).rejects.toThrow();
+  const forgedTool = { ...listing, owner: id };
+  await expect(other.mutation(api.tools.save, forgedTool)).rejects.toThrow();
+  await expect(
+    other.query(api.tools.browse, {
+      mine: false,
+      paginationOpts: { cursor: null, numItems: 1000 },
+    }),
+  ).rejects.toThrow();
+  await expect(
+    t.query(api.loans.list, { paginationOpts, view: "incoming" }),
+  ).rejects.toThrow();
+  expect((await other.query(api.users.me, {})).admin).toBe(false);
+  await owner.mutation(api.tools.remove, { id: tool });
+});
+test("admins can inspect history but cannot approve or remove another lender's reserved tool", async () => {
+  const { owner, borrower, other, t, dates, tool } = await fixture();
+  await t.mutation(internal.users.provision, { subject: "other", admin: true });
+  const id = await borrower.mutation(api.loans.request, dates);
+  await expect(
+    other.mutation(api.loans.change, { id, next: "approved" }),
+  ).rejects.toThrow();
+  await expect(
+    other.mutation(api.tools.remove, { id: tool }),
+  ).rejects.toThrow();
+  await owner.mutation(api.loans.change, { id, next: "approved" });
+  await expect(
+    other.mutation(api.tools.remove, { id: tool }),
+  ).rejects.toThrow();
+  await expect(
+    other.mutation(api.loans.change, { id, next: "returned" }),
+  ).rejects.toThrow();
+  const loans = await other.query(api.loans.list, {
+    paginationOpts,
+    view: "all",
+  });
+  expect(loans.page[0].history.map((e) => e.message)).toEqual([
+    "approved",
+    "Request created",
+  ]);
+});
+test("overdue reminder receipts cannot be issued after the loan is returned", async () => {
+  const { owner, borrower, t, dates } = await fixture();
+  const id = await borrower.mutation(api.loans.request, dates);
+  await owner.mutation(api.loans.change, { id, next: "approved" });
+  const claim = () =>
+    t.mutation(internal.hooks.receive, {
+      ...envelope(),
+      payload: { kind: "claim" },
+    });
+  vi.setSystemTime(new Date("2099-01-03T23:59:59Z"));
+  expect((await claim()).jobs).toEqual([]);
+  vi.setSystemTime(new Date("2099-01-04T00:00:00Z"));
+  const job = (await claim()).jobs![0];
+  await owner.mutation(api.loans.change, { id, next: "returned" });
+  await expect(
+    t.mutation(internal.hooks.receive, {
+      ...envelope(),
+      payload: { kind: "sent", id: job.id, token: job.token },
+    }),
+  ).rejects.toThrow();
+});

@@ -12,7 +12,7 @@ export const send = internalAction({
   args,
   handler: async (c, { id }): Promise<void> => {
     const item = await c.runQuery(internal.delivery.read, { id });
-    if (!item || item.done || item.attempt >= 5) return;
+    if (!item || item.done || item.blocked || item.attempt >= 5) return;
     let failure = "configuration";
     try {
       const url = new URL(process.env.NOTIFY_URL!);
@@ -55,17 +55,34 @@ export const finish = internalMutation({
   args: { ...args, attempt: v.number(), failure: v.string() },
   handler: async (c, { id, attempt, failure }) => {
     const row = await c.db.get(id);
-    if (!row || row.done || attempt !== row.attempt) return;
-    await c.db.patch(id, { attempt: attempt + 1 });
+    if (
+      !row ||
+      row.done ||
+      row.blocked ||
+      attempt >= 5 ||
+      attempt !== row.attempt
+    )
+      return;
+    const blocked = failure === "configuration";
+    await c.db.patch(id, { attempt: attempt + 1, blocked });
+    await c.db.insert("failures", {
+      kind: "failure",
+      workflow: "LendLoop notifications",
+      execution: "dispatch",
+      event: id,
+      retry: String(attempt + 1),
+      category: failure,
+    });
     await c.db.insert("events", {
       loan: row.loan,
-      message:
-        "Notification failed (" +
-        failure +
-        ") · " +
-        (attempt === 4 ? "final attempt" : "retry " + (attempt + 1)),
+      message: blocked
+        ? "Notification not sent · automation is not configured"
+        : "Notification failed (" +
+          failure +
+          ") · " +
+          (attempt === 4 ? "final attempt" : "retry " + (attempt + 1)),
     });
-    if (attempt < 4)
+    if (!blocked && attempt < 4)
       await c.scheduler.runAfter(30000 * 2 ** attempt, internal.delivery.send, {
         id,
       });
