@@ -1,1 +1,5 @@
-export default {turbopack:{root:process.cwd()},outputFileTracingRoot:process.cwd()}
+const config = {
+  turbopack: { root: process.cwd() },
+  outputFileTracingRoot: process.cwd(),
+};
+export default config;
