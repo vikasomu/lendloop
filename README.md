@@ -4,7 +4,7 @@
 
 [Live demo](https://lendloop-bay.vercel.app) · [GitHub](https://github.com/vikasomu/lendloop) · [Five-minute walkthrough](docs/demo-guide.md) · [Progress](PROGRESS.md)
 
-A neighborhood tool library for browsing equipment, lending it out and tracking returns. The Vercel demo uses production Convex and a Clerk development instance. The three n8n workflows run locally with Docker and local Convex. On the hosted demo, loan changes still commit and the activity feed reports failed automation attempts. No real email or SMS is sent. Use test data only.
+A neighborhood tool library for browsing equipment, lending it out and tracking returns. The Vercel demo uses production Convex and a Clerk development instance. The three n8n workflows run locally with Docker and local Convex. On the hosted demo, loan changes still commit and the activity feed reports that notifications are not configured. No real email or SMS is sent. Use test data only.
 
 ![Desktop library with sample local listings](docs/library-1360.png)
 
@@ -96,6 +96,12 @@ The bootstrap script stops this Compose service, imports [all three exports](n8n
 
 Make a request and expand Recent activity. In Convex inspect outbox.done and the events collection. For reminders use a past-due approved fixture in an isolated database. Repeated runs should yield one completed record per loan/day. An unsigned POST to the local webhook should fail and create a sanitized failures entry. No contact information is needed. The browser never receives the automation keys.
 
+### Verify the full local integration
+
+With the dedicated anonymous local deployment running on ports 3210 and 3211, run `npm run test:automation` from the repository root. This test needs Node 24, the Docker CLI, the running workflows and the local settings in `.env.local` and `.env.automation`. It refuses cloud deployment selectors and custom endpoints. Use a small isolated database.
+
+The script creates test identities, a request and a backdated approved loan using local operator access. It checks n8n notification callbacks for all three lifecycle steps, signature tampering, replay rejection, duplicate delivery, the error workflow, and two reminder runs for the same UTC day. It returns the fixtures and removes the test listings. Historical test users, loans, audit records and failure reports remain in the local database. The manual reminder workflow processes **all** eligible local records. Do not run against real data.
+
 ## Operator access
 
 Sign in once as the intended member. Verify that person's Clerk subject in the correct dashboard. From an authenticated Convex operator CLI targeting the intended project, run the following with the actual subject. Add `--prod` only when intentionally managing production.
@@ -119,7 +125,7 @@ npm run start -- -p 3025
 npm run e2e
 ```
 
-Create development-only Clerk accounts `lendloop-owner+clerk_test@example.com` and `lendloop-neighbor+clerk_test@example.com` first. The Playwright Clerk helper uses short-lived sign-in tickets. The optional operator test requires an authenticated Convex CLI and OPERATOR_TEST_DEPLOYMENT matching TEST_URL. It creates a disposable Clerk identity, checks admin access and revokes it in cleanup. The test leaves an audit trail. Use a dedicated test project. CAPTURE=1 refreshes public screenshots.
+Create development-only Clerk accounts `lendloop-owner+clerk_test@example.com` and `lendloop-neighbor+clerk_test@example.com` first. The Playwright Clerk helper uses short-lived sign-in tickets. The browser tests cover mobile and desktop layout, listing creation and editing, filtering, a simulated UTC day change, reservation status, returns and removal. The optional operator test requires an authenticated Convex CLI and OPERATOR_TEST_DEPLOYMENT matching TEST_URL. It creates a disposable Clerk identity, checks admin access and revokes it in cleanup. The test leaves an audit trail. Use a dedicated test project. CAPTURE=1 refreshes public screenshots.
 
 GitHub Actions runs lint, type checking, tests and a production build on PRs and pushes to main. Configure the repository variable CLERK_TEST_PUBLISHABLE_KEY for builds. For the optional manual browser job configure TEST_URL and the Actions secret CLERK_TEST_SECRET_KEY for a dedicated testing environment. Never grant deployment administrator credentials to PR jobs.
 
