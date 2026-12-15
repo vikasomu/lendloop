@@ -1,0 +1,99 @@
+{
+  "id": "llErrorHandler01",
+  "name": "LendLoop errors",
+  "nodes": [
+    {
+      "id": "8342c3c7-55cf-458d-9491-6d0e70e7da45",
+      "name": "Execution failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "85bb8bb2-99df-4564-9a3d-8f9e2e6daf75",
+      "name": "Sanitize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nconst secret=$env.INBOUND_SECRET;\nif(!secret||secret.length<32)throw Error('Configuration');\nfunction signed(payload){\n const body=JSON.stringify({nonce:crypto.randomUUID(),ts:Date.now(),payload});\n return {json:{body,signature:crypto.createHmac('sha256',secret).update(body).digest('hex')}};\n}\nconst {execution:e,workflow:w}=$json;\nconst safeId=x=>/^\\d{1,20}$/.test(String(x))?String(x):'unknown';\nreturn [signed({kind:'failure',workflow:w.name==='LendLoop notifications'?w.name:'LendLoop reminders',execution:safeId(e?.id),event:'unavailable',retry:e?.retryOf?safeId(e.retryOf):'initial',category:e?.lastNodeExecuted==='Verify envelope'?'rejected envelope':'workflow failure'})]"
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "id": "a32148ac-575d-4326-afdd-7ada71b6a498",
+      "name": "Record failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CALLBACK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Execution failed": {
+      "main": [
+        [
+          {
+            "node": "Sanitize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitize": {
+      "main": [
+        [
+          {
+            "node": "Record failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  }
+}
